@@ -9,19 +9,45 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Download from Google Drive and verify
         run: |
-          pip install --quiet gdown
-          gdown --id 1kuEzJVZPBTP0JyfbOx27IKslBtNN9fLo -O Apple_iOS_27_UI_Kit.sketch
-          SIZE=$(stat -c%s Apple_iOS_27_UI_Kit.sketch)
-          SHA=$(sha256sum Apple_iOS_27_UI_Kit.sketch | awk '{print $1}')
-          echo "SIZE=$SIZE"
-          echo "SHA=$SHA"
+          set -u
+          ID=1kuEzJVZPBTP0JyfbOx27IKslBtNN9fLo
+          curl -sS -L -c cookies.txt -D warning_headers.txt "https://drive.google.com/uc?export=download&id=$ID" -o warning.html
+          echo "warning_size=$(stat -c%s warning.html)" > status.txt
+          head -c 300 warning.html >> status.txt || true
+          echo >> status.txt
+          python3 - <<'PY' >> status.txt 2>&1
+          import re, html, urllib.parse
+          s=open('warning.html',encoding='utf-8',errors='ignore').read()
+          action=re.search(r'<form[^>]+action="([^"]+)"', s)
+          params=re.findall(r'<input[^>]+name="([^"]+)"[^>]+value="([^"]+)"', s)
+          print('form', bool(action), len(params))
+          if action:
+              url=html.unescape(action.group(1))+'?'+urllib.parse.urlencode(params)
+              open('direct_url.txt','w').write(url)
+              print('url', url)
+          else:
+              open('direct_url.txt','w').write('https://drive.google.com/uc?export=download&id=1kuEzJVZPBTP0JyfbOx27IKslBtNN9fLo')
+          PY
+          URL=$(cat direct_url.txt)
+          curl -L --retry 5 --retry-delay 2 -o Apple_iOS_27_UI_Kit.sketch "$URL" -w 'curl_code=%{http_code} downloaded=%{size_download}\n' >> status.txt 2>&1 || true
+          SIZE=$(stat -c%s Apple_iOS_27_UI_Kit.sketch 2>/dev/null || echo 0)
+          SHA=$(sha256sum Apple_iOS_27_UI_Kit.sketch 2>/dev/null | awk '{print $1}' || true)
+          echo "SIZE=$SIZE" >> status.txt
+          echo "SHA=$SHA" >> status.txt
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add status.txt
+          git commit -m "status $(date -u +%s)" || true
+          git push || true
           test "$SIZE" = "207834444"
           test "$SHA" = "839ecf260025264db9000a4ce23ef2804c33c8d62642a6373ed310858ca64171"
           echo "SIZE=$SIZE" > verify.txt
           echo "SHA=$SHA" >> verify.txt
       - name: Upload release asset
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -1,0 +1,28 @@
+name: fetch-ui-kit
+on:
+  push:
+    paths:
+      - .github/workflows/fetch.yml
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download from Google Drive and verify
+        run: |
+          pip install --quiet gdown
+          gdown --id 1kuEzJVZPBTP0JyfbOx27IKslBtNN9fLo -O Apple_iOS_27_UI_Kit.sketch
+          SIZE=$(stat -c%s Apple_iOS_27_UI_Kit.sketch)
+          SHA=$(sha256sum Apple_iOS_27_UI_Kit.sketch | awk '{print $1}')
+          echo "SIZE=$SIZE"
+          echo "SHA=$SHA"
+          test "$SIZE" = "207834444"
+          test "$SHA" = "839ecf260025264db9000a4ce23ef2804c33c8d62642a6373ed310858ca64171"
+          echo "SIZE=$SIZE" > verify.txt
+          echo "SHA=$SHA" >> verify.txt
+      - name: Upload release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create verified Apple_iOS_27_UI_Kit.sketch verify.txt --title "Verified UI kit" --notes "size=207834444 sha256=839ecf260025264db9000a4ce23ef2804c33c8d62642a6373ed310858ca64171"
